@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell, Legend } from 'recharts';
 import { Calendar as CalendarIcon } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { YEAR_OPTIONS } from '../lib/requestHelpers';
 
 export default function Dashboard() {
   const { employee: currentUser } = useAuth();
@@ -317,9 +318,9 @@ export default function Dashboard() {
               onChange={e => setYear(e.target.value)}
               className="bg-transparent text-sm font-medium border-none focus:ring-0 cursor-pointer"
             >
-              <option value="2024">2024</option>
-              <option value="2025">2025</option>
-              <option value="2026">2026</option>
+              {YEAR_OPTIONS.map(y => (
+                <option key={y} value={y}>{y}</option>
+              ))}
             </select>
           </div>
           <select 

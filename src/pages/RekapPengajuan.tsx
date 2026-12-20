@@ -6,6 +6,7 @@ import { Button } from '../components/ui/Button';
 import { Download, FileText, Eye, X } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { YEAR_OPTIONS, getDatesInRange } from '../lib/requestHelpers';
 
 const calculateDuration = (start: string, end: string) => {
   if (!start || !end) return 0;
@@ -45,8 +46,7 @@ export default function RekapPengajuan() {
     { value: '11', label: 'November' }, { value: '12', label: 'Desember' }
   ];
 
-  const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 5 }, (_, i) => currentYear - 2 + i);
+  const years = YEAR_OPTIONS;
 
   useEffect(() => {
     fetchEmployees();
@@ -98,8 +98,8 @@ export default function RekapPengajuan() {
       attRes, sickRes, leaveRes, permRes, halfRes, thirdRes, wfhRes, lateRes, overtimeRes, wdRes
     ] = await Promise.all([
       supabase.from('attendance').select('status, date').eq('employee_id', selectedEmployee).gte('date', startStr).lte('date', endStr),
-      supabase.from('sick_requests').select('*, id, start_date, end_date, status').eq('employee_id', selectedEmployee).gte('start_date', startStr).lte('start_date', endStr).eq('status', 'Disetujui'),
-      supabase.from('leave_requests').select('*, id, start_date, end_date, status, reason').eq('employee_id', selectedEmployee).gte('start_date', startStr).lte('start_date', endStr).eq('status', 'Disetujui'),
+      supabase.from('sick_requests').select('*, id, start_date, end_date, status').eq('employee_id', selectedEmployee).lte('start_date', endStr).gte('end_date', startStr).eq('status', 'Disetujui'),
+      supabase.from('leave_requests').select('*, id, start_date, end_date, status, reason').eq('employee_id', selectedEmployee).lte('start_date', endStr).gte('end_date', startStr).eq('status', 'Disetujui'),
       supabase.from('permission_requests').select('*, id, date, status, reason').eq('employee_id', selectedEmployee).gte('date', startStr).lte('date', endStr).eq('status', 'Disetujui'),
       supabase.from('half_day_requests').select('*, id, date, status, reason').eq('employee_id', selectedEmployee).gte('date', startStr).lte('date', endStr).eq('status', 'Disetujui'),
       supabase.from('one_third_day_requests').select('*, id, date, status, reason').eq('employee_id', selectedEmployee).gte('date', startStr).lte('date', endStr).eq('status', 'Disetujui'),
@@ -110,17 +110,14 @@ export default function RekapPengajuan() {
     ]);
 
     // Build Rekap Absensi 
-    let mergedAttendances: any[] = [];
-    
-    const getDatesInRange = (startStr: string, endStr: string) => {
-      const dates = [];
-      let d = new Date(startStr);
-      const end = new Date(endStr);
-      while (d <= end) {
-        dates.push(d.toISOString().split('T')[0]);
-        d.setDate(d.getDate() + 1);
+    const mergedAttendances: any[] = [];
+    const seenKeys = new Set<string>();
+    const addAttendance = (status: string, date: string) => {
+      const key = `${status}_${date}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        mergedAttendances.push({ status, date });
       }
-      return dates;
     };
 
     if (sickRes.data) {
@@ -128,7 +125,7 @@ export default function RekapPengajuan() {
         const dates = getDatesInRange(item.start_date, item.end_date);
         dates.forEach(d => {
           if (d >= startStr && d <= endStr) {
-            mergedAttendances.push({ status: 'Sakit', date: d });
+            addAttendance('Sakit', d);
           }
         });
       });
@@ -139,17 +136,17 @@ export default function RekapPengajuan() {
         const dates = getDatesInRange(item.start_date, item.end_date);
         dates.forEach(d => {
           if (d >= startStr && d <= endStr) {
-            mergedAttendances.push({ status: 'Cuti', date: d });
+            addAttendance('Cuti', d);
           }
         });
       });
     }
 
-    if (wfhRes.data) wfhRes.data.forEach(item => mergedAttendances.push({ status: 'WFH', date: item.date }));
-    if (lateRes.data) lateRes.data.forEach(item => mergedAttendances.push({ status: 'Telat', date: item.date }));
-    if (permRes.data) permRes.data.forEach(item => mergedAttendances.push({ status: 'Izin', date: item.date }));
-    if (halfRes.data) halfRes.data.forEach(item => mergedAttendances.push({ status: 'Setengah Hari', date: item.date }));
-    if (thirdRes.data) thirdRes.data.forEach(item => mergedAttendances.push({ status: 'Izin 1/3 Hari', date: item.date }));
+    if (wfhRes.data) wfhRes.data.forEach(item => addAttendance('WFH', item.date));
+    if (lateRes.data) lateRes.data.forEach(item => addAttendance('Telat', item.date));
+    if (permRes.data) permRes.data.forEach(item => addAttendance('Izin', item.date));
+    if (halfRes.data) halfRes.data.forEach(item => addAttendance('Setengah Hari', item.date));
+    if (thirdRes.data) thirdRes.data.forEach(item => addAttendance('Izin 1/3 Hari', item.date));
 
     setAttendances(mergedAttendances);
     setWorkingDays(wdRes.data ? wdRes.data.working_days_count : 0);

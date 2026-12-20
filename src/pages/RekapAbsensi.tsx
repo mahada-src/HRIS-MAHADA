@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/AuthContext';
+import { YEAR_OPTIONS, getDatesInRange } from '../lib/requestHelpers';
 
 export default function RekapAbsensi() {
   const { employee: currentUser } = useAuth();
@@ -81,16 +82,13 @@ export default function RekapAbsensi() {
     const [sickRes, leaveRes, wfhRes, lateRes, permRes, halfRes, thirdRes] = results;
 
     const mergedAttendances: any[] = [];
-
-    const getDatesInRange = (startStr: string, endStr: string) => {
-      const dates = [];
-      let d = new Date(startStr);
-      const end = new Date(endStr);
-      while (d <= end) {
-        dates.push(d.toISOString().split('T')[0]);
-        d.setDate(d.getDate() + 1);
+    const seenKeys = new Set<string>();
+    const addAttendance = (employee_id: string, status: string, date: string) => {
+      const key = `${employee_id}_${status}_${date}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        mergedAttendances.push({ employee_id, status, date });
       }
-      return dates;
     };
 
     if (sickRes.data) {
@@ -98,7 +96,7 @@ export default function RekapAbsensi() {
         const dates = getDatesInRange(item.start_date, item.end_date);
         dates.forEach(d => {
           if (d >= startDate && d <= endDate) {
-            mergedAttendances.push({ employee_id: item.employee_id, status: 'Sakit', date: d });
+            addAttendance(item.employee_id, 'Sakit', d);
           }
         });
       });
@@ -109,17 +107,17 @@ export default function RekapAbsensi() {
         const dates = getDatesInRange(item.start_date, item.end_date);
         dates.forEach(d => {
           if (d >= startDate && d <= endDate) {
-            mergedAttendances.push({ employee_id: item.employee_id, status: 'Cuti', date: d });
+            addAttendance(item.employee_id, 'Cuti', d);
           }
         });
       });
     }
 
-    if (wfhRes.data) wfhRes.data.forEach(item => mergedAttendances.push({ employee_id: item.employee_id, status: 'WFH', date: item.date }));
-    if (lateRes.data) lateRes.data.forEach(item => mergedAttendances.push({ employee_id: item.employee_id, status: 'Telat', date: item.date }));
-    if (permRes.data) permRes.data.forEach(item => mergedAttendances.push({ employee_id: item.employee_id, status: 'Izin', date: item.date }));
-    if (halfRes.data) halfRes.data.forEach(item => mergedAttendances.push({ employee_id: item.employee_id, status: 'Setengah Hari', date: item.date }));
-    if (thirdRes.data) thirdRes.data.forEach(item => mergedAttendances.push({ employee_id: item.employee_id, status: 'Izin 1/3 Hari', date: item.date }));
+    if (wfhRes.data) wfhRes.data.forEach(item => addAttendance(item.employee_id, 'WFH', item.date));
+    if (lateRes.data) lateRes.data.forEach(item => addAttendance(item.employee_id, 'Telat', item.date));
+    if (permRes.data) permRes.data.forEach(item => addAttendance(item.employee_id, 'Izin', item.date));
+    if (halfRes.data) halfRes.data.forEach(item => addAttendance(item.employee_id, 'Setengah Hari', item.date));
+    if (thirdRes.data) thirdRes.data.forEach(item => addAttendance(item.employee_id, 'Izin 1/3 Hari', item.date));
 
     setAttendances(mergedAttendances);
 
@@ -301,11 +299,9 @@ export default function RekapAbsensi() {
             onChange={e => setYear(e.target.value)}
             className="bg-transparent text-sm font-medium border-none focus:ring-0 cursor-pointer text-slate-700"
           >
-            <option value="2024">2024</option>
-            <option value="2025">2025</option>
-            <option value="2026">2026</option>
-            <option value="2027">2027</option>
-            <option value="2028">2028</option>
+            {YEAR_OPTIONS.map(y => (
+              <option key={y} value={y}>{y}</option>
+            ))}
           </select>
         </div>
         
@@ -438,11 +434,9 @@ export default function RekapAbsensi() {
                       onChange={e => setFormYear(e.target.value)} 
                       className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 bg-white"
                     >
-                      <option value="2024">2024</option>
-                      <option value="2025">2025</option>
-                      <option value="2026">2026</option>
-                      <option value="2027">2027</option>
-                      <option value="2028">2028</option>
+                      {YEAR_OPTIONS.map(y => (
+                        <option key={y} value={y}>{y}</option>
+                      ))}
                     </select>
                   </div>
                 </div>

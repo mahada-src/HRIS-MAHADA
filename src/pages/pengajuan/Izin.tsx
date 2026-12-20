@@ -6,12 +6,15 @@ import { supabase } from '../../lib/supabase';
 import { Employee } from '../../types';
 import { useAuth } from '../../lib/AuthContext';
 import { Plus, X, Check, XCircle, Trash2 } from 'lucide-react';
+import { YEAR_OPTIONS, upsertAttendanceStatus, findDuplicateSingleDateRequest } from '../../lib/requestHelpers';
 
 export default function PengajuanIzin() {
   const [data, setData] = useState<any[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [processingId, setProcessingId] = useState<string | null>(null);
   
   // Filters
   const [filterMonth, setFilterMonth] = useState((new Date().getMonth() + 1).toString().padStart(2, '0'));
@@ -40,9 +43,11 @@ export default function PengajuanIzin() {
   const [reason, setReason] = useState('');
 
   useEffect(() => {
-    fetchData();
-    fetchEmployees();
-  }, []);
+    if (currentEmployee) {
+      fetchData();
+      fetchEmployees();
+    }
+  }, [currentEmployee]);
 
   const fetchEmployees = async () => {
     let query = supabase.from('employees').select('id, full_name, employee_code, department_id').neq('status_karyawan', 'Resign').neq('status_karyawan', 'PHK').neq('status_karyawan', 'Inactive').order('full_name');
@@ -76,59 +81,75 @@ export default function PengajuanIzin() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!employeeId) return alert('Pilih karyawan');
-    
-    const { error } = await supabase.from('permission_requests').insert([{
-      employee_id: employeeId,
-      status: 'Menunggu Persetujuan',
-      permission_type,
-      date,
-      reason
-    }]);
 
-    if (!error) {
-      setShowForm(false);
-      setEmployeeId('');
-      setPermission_type('');
-      setDate('');
-      setReason('');
-      fetchData();
-    } else {
-      alert('Gagal menyimpan data');
-      console.error(error);
+    setIsSubmitting(true);
+    try {
+      const duplicate = await findDuplicateSingleDateRequest('permission_requests', employeeId, date);
+      if (duplicate) {
+        alert(`Pengajuan izin full untuk karyawan pada tanggal tersebut sudah ada (Status: ${duplicate.status}).`);
+        return;
+      }
+
+      const { error } = await supabase.from('permission_requests').insert([{
+        employee_id: employeeId,
+        status: 'Menunggu Persetujuan',
+        permission_type,
+        date,
+        reason
+      }]);
+
+      if (!error) {
+        setShowForm(false);
+        setEmployeeId(isAdmin ? '' : (currentEmployee?.id || ''));
+        setPermission_type('Izin Full');
+        setDate('');
+        setReason('');
+        fetchData();
+      } else {
+        alert('Gagal menyimpan data: ' + error.message);
+        console.error(error);
+      }
+    } catch (err: any) {
+      alert('Terjadi kesalahan saat memeriksa/menyimpan data: ' + (err?.message || err));
+      console.error(err);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleUpdateStatus = async (id: string, newStatus: string, empId: string, date: string) => {
-    const { error } = await supabase.from('permission_requests').update({ status: newStatus }).eq('id', id);
-    if (!error) {
-      // Jika disetujui, update attendance
-      if (newStatus === 'Disetujui') {
-        const check = await supabase.from('attendance').select('id').eq('employee_id', empId).eq('date', date).single();
-        if (check.data) {
-          await supabase.from('attendance').update({ status: 'Izin', notes: 'Disetujui sistem' }).eq('id', check.data.id);
-        } else {
-          await supabase.from('attendance').insert([{
-            employee_id: empId,
-            date: date,
-            status: 'Izin',
-            notes: 'Disetujui sistem'
-          }]);
+    if (processingId === id) return;
+    setProcessingId(id);
+    try {
+      const { error } = await supabase.from('permission_requests').update({ status: newStatus }).eq('id', id);
+      if (!error) {
+        if (newStatus === 'Disetujui') {
+          await upsertAttendanceStatus(empId, date, 'Izin');
         }
+        fetchData();
       }
-      fetchData();
+    } finally {
+      setProcessingId(null);
     }
   };
 
   const handleDelete = async (id: string, empId: string, date: string) => {
+    if (processingId === id) return;
     if (!window.confirm('Yakin ingin menghapus pengajuan ini?')) return;
-    
-    const { error } = await supabase.from('permission_requests').delete().eq('id', id);
-    if (!error) {
-      await supabase.from('attendance').delete().eq('employee_id', empId).eq('date', date);
-      fetchData();
-    } else {
-      alert('Gagal menghapus pengajuan');
+
+    setProcessingId(id);
+    try {
+      const { error } = await supabase.from('permission_requests').delete().eq('id', id);
+      if (!error) {
+        await supabase.from('attendance').delete().eq('employee_id', empId).eq('date', date);
+        fetchData();
+      } else {
+        alert('Gagal menghapus pengajuan');
+      }
+    } finally {
+      setProcessingId(null);
     }
   };
 
@@ -179,10 +200,9 @@ export default function PengajuanIzin() {
             })}
           </select>
           <select value={filterYear} onChange={(e) => setFilterYear(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500">
-            {Array.from({ length: 5 }, (_, i) => {
-              const year = (new Date().getFullYear() - i).toString();
-              return <option key={year} value={year}>{year}</option>;
-            })}
+            {YEAR_OPTIONS.map(year => (
+              <option key={year} value={year}>{year}</option>
+            ))}
           </select>
           <input type="text" placeholder="Cari Nama Karyawan..." value={searchName} onChange={(e) => setSearchName(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 min-w-[200px]" />
         </div>
@@ -231,7 +251,9 @@ export default function PengajuanIzin() {
               </div>
               
 
-              <Button type="submit" className="w-full mt-4 bg-emerald-600 hover:bg-emerald-700 text-white">Kirim Pengajuan</Button>
+              <Button type="submit" disabled={isSubmitting} className="w-full mt-4 bg-emerald-600 hover:bg-emerald-700 text-white">
+                {isSubmitting ? 'Mengirim...' : 'Kirim Pengajuan'}
+              </Button>
             </form>
           </CardContent>
         </Card>
@@ -285,12 +307,12 @@ export default function PengajuanIzin() {
                       <div className="flex justify-end gap-2">
                         {item.status === 'Menunggu Persetujuan' && (isAdmin || isManager) && (
                           <>
-                            <Button size="sm" variant="outline" className="text-emerald-600 hover:text-emerald-700 border-emerald-200" onClick={() => handleUpdateStatus(item.id, 'Disetujui', item.employee_id, item.date)}><Check className="w-4 h-4" /></Button>
-                            <Button size="sm" variant="outline" className="text-red-600 hover:text-red-700 border-red-200" onClick={() => handleUpdateStatus(item.id, 'Ditolak', item.employee_id, item.date)}><XCircle className="w-4 h-4" /></Button>
+                            <Button size="sm" variant="outline" disabled={processingId === item.id} className="text-emerald-600 hover:text-emerald-700 border-emerald-200" onClick={() => handleUpdateStatus(item.id, 'Disetujui', item.employee_id, item.date)}><Check className="w-4 h-4" /></Button>
+                            <Button size="sm" variant="outline" disabled={processingId === item.id} className="text-red-600 hover:text-red-700 border-red-200" onClick={() => handleUpdateStatus(item.id, 'Ditolak', item.employee_id, item.date)}><XCircle className="w-4 h-4" /></Button>
                           </>
                         )}
                         {isAdmin && (
-                          <Button size="sm" variant="outline" className="text-pink-600 hover:text-pink-700 border-pink-200 hover:bg-pink-50" onClick={() => handleDelete(item.id, item.employee_id, item.date)}><Trash2 className="w-4 h-4" /></Button>
+                          <Button size="sm" variant="outline" disabled={processingId === item.id} className="text-pink-600 hover:text-pink-700 border-pink-200 hover:bg-pink-50" onClick={() => handleDelete(item.id, item.employee_id, item.date)}><Trash2 className="w-4 h-4" /></Button>
                         )}
                       </div>
                     </TableCell>
