@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Download, Filter, Search, Calendar as CalendarIcon, Plus, X } from 'lucide-react';
+import { Download, Filter, Search, Calendar as CalendarIcon, Plus, X, Edit2 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table';
@@ -25,11 +25,30 @@ export default function RekapAbsensi() {
 
   // Form State
   const [showModal, setShowModal] = useState(false);
+  const [isEditMode, setIsEditMode] = useState(false);
   const [formEmployee, setFormEmployee] = useState('all');
   const [formMonth, setFormMonth] = useState(month);
   const [formYear, setFormYear] = useState(year);
   const [formDays, setFormDays] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const openAddModal = () => {
+    setIsEditMode(false);
+    setFormEmployee('all');
+    setFormMonth(month);
+    setFormYear(year);
+    setFormDays('');
+    setShowModal(true);
+  };
+
+  const openEditModal = (row: any) => {
+    setIsEditMode(true);
+    setFormEmployee(row.id);
+    setFormMonth(month);
+    setFormYear(year);
+    setFormDays((row.jmlHariKerja ?? 0).toString());
+    setShowModal(true);
+  };
 
   useEffect(() => {
     fetchData();
@@ -134,7 +153,8 @@ export default function RekapAbsensi() {
 
   const handleAddWorkingDays = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formDays) return alert("Isi jumlah hari kerja");
+    if (isSubmitting) return;
+    if (formDays === '') return alert("Isi jumlah hari kerja");
     setIsSubmitting(true);
     
     let inserts = [];
@@ -275,7 +295,7 @@ export default function RekapAbsensi() {
             Download
           </Button>
           {!isManagerOrKaryawan && (
-            <Button size="sm" className="bg-emerald-700 hover:bg-emerald-800 text-white" onClick={() => setShowModal(true)}>
+            <Button size="sm" className="bg-emerald-700 hover:bg-emerald-800 text-white" onClick={openAddModal}>
               <Plus className="mr-2 h-4 w-4" /> Tambah Hari Kerja
             </Button>
           )}
@@ -348,16 +368,19 @@ export default function RekapAbsensi() {
                 <TableHead className="px-4 py-3 font-bold text-slate-500 uppercase text-[10px] text-center">IZIN 1/2</TableHead>
                 <TableHead className="px-4 py-3 font-bold text-orange-500 uppercase text-[10px] text-center">IZIN 1/3</TableHead>
                 <TableHead className="px-4 py-3 font-bold text-purple-500 uppercase text-[10px] text-center">CUTI</TableHead>
+                {!isManagerOrKaryawan && (
+                  <TableHead className="px-4 py-3 font-bold text-emerald-800 uppercase text-[10px] text-center">AKSI</TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody className="divide-y divide-slate-100">
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={11} className="text-center py-8 text-slate-500">Memuat data...</TableCell>
+                  <TableCell colSpan={isManagerOrKaryawan ? 11 : 12} className="text-center py-8 text-slate-500">Memuat data...</TableCell>
                 </TableRow>
               ) : summaryData.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={11} className="text-center py-8 text-slate-500">Tidak ada data absensi.</TableCell>
+                  <TableCell colSpan={isManagerOrKaryawan ? 11 : 12} className="text-center py-8 text-slate-500">Tidak ada data absensi.</TableCell>
                 </TableRow>
               ) : (
                 summaryData.map((row) => (
@@ -380,6 +403,19 @@ export default function RekapAbsensi() {
                     <TableCell className="px-4 py-3 text-center font-bold text-slate-500">{row.izinSetengah}</TableCell>
                     <TableCell className="px-4 py-3 text-center font-bold text-orange-500">{row.izinSepertiga}</TableCell>
                     <TableCell className="px-4 py-3 text-center font-bold text-purple-500">{row.cuti}</TableCell>
+                    {!isManagerOrKaryawan && (
+                      <TableCell className="px-4 py-3 text-center">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEditModal(row)}
+                          className="h-7 px-2.5 text-xs text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                        >
+                          <Edit2 className="w-3.5 h-3.5 mr-1" />
+                          Edit
+                        </Button>
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))
               )}
@@ -388,12 +424,14 @@ export default function RekapAbsensi() {
         </div>
       </Card>
 
-      {/* Modal Tambah Hari Kerja */}
+      {/* Modal Tambah / Edit Hari Kerja */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <Card className="w-full max-w-md border-0 shadow-lg bg-white">
             <CardHeader className="border-b border-slate-100 pb-4 flex flex-row justify-between items-center">
-              <CardTitle className="text-lg font-bold text-slate-800">Tambah Hari Kerja</CardTitle>
+              <CardTitle className="text-lg font-bold text-slate-800">
+                {isEditMode ? 'Edit Hari Kerja Karyawan' : 'Tambah Hari Kerja'}
+              </CardTitle>
               <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
@@ -404,10 +442,11 @@ export default function RekapAbsensi() {
                   <label className="text-sm font-semibold text-slate-700">Karyawan</label>
                   <select 
                     value={formEmployee} 
-                    onChange={e => setFormEmployee(e.target.value)} 
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 bg-white"
+                    onChange={e => setFormEmployee(e.target.value)}
+                    disabled={isEditMode}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 bg-white disabled:bg-slate-100 disabled:text-slate-700"
                   >
-                    <option value="all">Semua Karyawan</option>
+                    {!isEditMode && <option value="all">Semua Karyawan</option>}
                     {employees.map(emp => (
                       <option key={emp.id} value={emp.id}>{emp.full_name} ({emp.employee_code})</option>
                     ))}
